@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Digital Stopwatch</title>
+    <style>
+        @import url('https://fonts.cdnfonts.com/css/digital-7-mono');
+
+        body {
+            background-color: black;
+            color: #00ff00; /* Bright Green */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Digital-7 Mono', monospace;
+        }
+
+        #display {
+            font-size: 22vw;
+            line-height: 1;
+            white-space: nowrap;
+            text-shadow: 0 0 2vw rgba(0, 255, 0, 0.7);
+            user-select: none;
+        }
+
+        #blind-indicator {
+            position: absolute;
+            bottom: 15vh;
+            font-family: sans-serif;
+            font-size: 2vw;
+            letter-spacing: 0.1em;
+            text-shadow: 0 0 1vw rgba(0, 255, 0, 0.5);
+            visibility: hidden; 
+        }
+    </style>
+</head>
+<body>
+
+    <div id="display">00:00:00</div>
+    <div id="blind-indicator">BLIND MODE ON</div>
+
+    <script>
+        let isRunning = false;
+        let startTime = 0;
+        let elapsedTime = 0;
+        let intervalId = null;
+        let isBlindMode = false; 
+
+        const display = document.getElementById('display');
+        const blindIndicator = document.getElementById('blind-indicator');
+
+        // --- WEB AUDIO API SETUP ---
+        // This provides zero-latency hardware-accelerated audio
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        let startBuffer = null;
+        let stopBuffer = null;
+
+        // Fetch and decode the audio files directly into memory
+        async function loadAudio(url) {
+            try {
+                const response = await fetch(url);
+                const arrayBuffer = await response.arrayBuffer();
+                return await audioCtx.decodeAudioData(arrayBuffer);
+            } catch (e) {
+                console.error(`Failed to load audio ${url}:`, e);
+            }
+        }
+
+        // Load the .wav files
+        loadAudio('start.wav').then(buffer => startBuffer = buffer);
+        loadAudio('stop.wav').then(buffer => stopBuffer = buffer);
+
+        function playSound(buffer) {
+            if (!buffer) return; // Do nothing if audio isn't loaded yet
+
+            // Browsers pause audio contexts until the user interacts with the page.
+            // This resumes it on the first keypress.
+            console.log(audioCtx.state)
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+
+            // Create a temporary source node that fires instantly, then destroys itself
+            const source = audioCtx.createBufferSource();
+            source.buffer = buffer;
+            source.connect(audioCtx.destination);
+            source.start(0);
+        }
+        // ---------------------------
+
+        function updateVisibility() {
+            if (isBlindMode) {
+                if (isRunning) {
+                    display.style.visibility = 'hidden';
+                    blindIndicator.style.visibility = 'hidden';
+                } else {
+                    display.style.visibility = 'visible';
+                    blindIndicator.style.visibility = 'visible';
+                }
+            } else {
+                display.style.visibility = 'visible';
+                blindIndicator.style.visibility = 'hidden';
+            }
+        }
+
+        document.addEventListener('keydown', (e) => {
+            // Toggle blind mode
+            if (e.code === 'KeyB') {
+                isBlindMode = !isBlindMode;
+                updateVisibility();
+            }
+
+            // Reset timer
+            if (e.code === 'KeyR') {
+                resetTimer();
+            }
+
+            // Start/Stop timer instantly on press down
+            if (e.code === 'Space' || e.code === 'Enter') {
+                e.preventDefault(); 
+                
+                // e.repeat is true if the key is being held down. 
+                // This prevents rapid toggling while holding space.
+                if (!e.repeat) {
+                    toggleTimer();
+                }
+            }
+        });
+
+        function toggleTimer() {
+            if (isRunning) {
+                clearInterval(intervalId);
+                isRunning = false;
+                playSound(stopBuffer);
+            } else {
+                startTime = Date.now() - elapsedTime;
+                intervalId = setInterval(updateDisplay, 10);
+                isRunning = true;
+                playSound(startBuffer);
+            }
+            updateVisibility();
+        }
+
+        function resetTimer() {
+            clearInterval(intervalId);
+            
+            if (isRunning) {
+                playSound(stopBuffer);
+            }
+            
+            isRunning = false;
+            elapsedTime = 0;
+            renderTime(0, 0, 0);
+            updateVisibility();
+        }
+
+        function updateDisplay() {
+            elapsedTime = Date.now() - startTime;
+            
+            let ms = Math.floor((elapsedTime % 1000) / 10); 
+            let sec = Math.floor((elapsedTime / 1000) % 60);
+            let min = Math.floor((elapsedTime / 60000) % 60);
+
+            renderTime(min, sec, ms);
+        }
+
+        function renderTime(min, sec, ms) {
+            let minStr = min.toString().padStart(2, '0');
+            let secStr = sec.toString().padStart(2, '0');
+            let msStr = ms.toString().padStart(2, '0');
+
+            display.textContent = `${minStr}:${secStr}:${msStr}`;
+        }
+    </script>
+</body>
+</html>
